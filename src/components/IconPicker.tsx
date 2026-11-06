@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Loader2, Clock, Search } from 'lucide-react';
+import { Loader2, Clock, Search, Shuffle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAirtableIcons } from '@/hooks/useAirtableIcons';
 import { ICON_CATEGORIES, isImageIcon } from '@/types/routine';
@@ -159,6 +159,13 @@ export function IconPicker({ isOpen, onClose, onSelect, selectedIcon }: IconPick
     setTempSelected(icon);
   };
 
+  const handleShuffle = () => {
+    const pool = (activeAirtableCat?.icons ?? airtableCategories.flatMap(c => c.icons))
+      .filter(i => i.url && !brokenUrls.has(i.url));
+    if (pool.length === 0) return;
+    setTempSelected(pool[Math.floor(Math.random() * pool.length)].url);
+  };
+
   const handleDone = async () => {
     const finalIcon = tempSelected || selectedIcon;
     if (finalIcon) {
@@ -201,8 +208,8 @@ export function IconPicker({ isOpen, onClose, onSelect, selectedIcon }: IconPick
         onClick={(e) => { e.preventDefault(); handleSelect(url); }}
         className={`aspect-square flex items-center justify-center rounded-full transition-all overflow-hidden ${
           currentSelected === url
-            ? 'bg-pink-accent border-2 border-primary'
-            : 'bg-muted hover:border-2 hover:border-[hsl(350,80%,80%)]'
+            ? 'bg-secondary'
+            : 'bg-transparent'
         }`}
       >
         <img
@@ -239,50 +246,57 @@ export function IconPicker({ isOpen, onClose, onSelect, selectedIcon }: IconPick
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-center justify-between mb-3">
-              <button onClick={handleCancel} className="text-sm text-muted-foreground font-medium">
+            <div className="flex items-center justify-between mb-6 pt-2">
+              <button onClick={handleCancel} className="text-base text-muted-foreground font-medium">
                 {t('iconPicker.cancel')}
               </button>
-              <h3 className="text-display text-lg">{t('iconPicker.title')}</h3>
-              <button onClick={handleDone} disabled={isConverting} className="text-sm text-primary font-semibold disabled:opacity-50">
+              <h3 className="text-lg text-foreground">{t('iconPicker.title')}</h3>
+              <button onClick={handleDone} disabled={isConverting} className="text-base text-muted-foreground font-medium disabled:opacity-50">
                 {isConverting ? '...' : t('iconPicker.done')}
               </button>
             </div>
 
-            {/* Selected icon preview */}
-            {currentSelected && isImageIcon(currentSelected) && !brokenUrls.has(currentSelected) && (
-              <div className="flex justify-center mb-3">
-                <div className="w-20 h-20 rounded-full bg-muted flex items-center justify-center">
-                  <img src={currentSelected} alt="" className="w-12 h-12 object-contain" onError={() => handleImageError(currentSelected)} />
-                </div>
+            {/* Selected icon preview + shuffle */}
+            <div className="relative flex justify-center mb-5">
+              <div className="w-32 h-32 rounded-full bg-secondary flex items-center justify-center">
+                {currentSelected && isImageIcon(currentSelected) && !brokenUrls.has(currentSelected) ? (
+                  <img src={currentSelected} alt="" className="w-20 h-20 object-contain" onError={() => handleImageError(currentSelected)} />
+                ) : (
+                  <span className="text-5xl">📋</span>
+                )}
               </div>
-            )}
+              <button
+                onClick={handleShuffle}
+                aria-label="Aleatório"
+                className="absolute right-4 bottom-0 w-11 h-11 rounded-full bg-muted flex items-center justify-center text-foreground"
+              >
+                <Shuffle className="w-5 h-5" />
+              </button>
+            </div>
 
             {/* Search bar */}
-            <div className="relative mb-3">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <div className="mb-4">
               <input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t('iconPicker.search')}
-                className="w-full pl-9 pr-4 py-2.5 bg-muted rounded-full text-sm text-foreground placeholder:text-muted-foreground/50 outline-none focus:ring-2 focus:ring-ring"
+                className="w-full px-4 py-3 bg-secondary rounded-2xl text-sm text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-ring"
               />
             </div>
 
             {/* Category tabs */}
             {!searchQuery && (
-              <div className="flex gap-2 overflow-x-auto pb-3 mb-2 scrollbar-hide">
+              <div className="flex gap-1 overflow-x-auto pb-3 mb-2 scrollbar-hide -mx-1">
                 {categoryNames.map((cat) => (
                   <button
                     key={cat}
                     onClick={() => setActiveCategory(cat)}
-                    className={`flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-medium transition-all shrink-0 ${
+                    className={`whitespace-nowrap px-3.5 py-1.5 rounded-full text-sm font-semibold transition-all shrink-0 ${
                       activeCategory === cat
-                        ? 'bg-pink-accent text-foreground shadow-soft border border-[hsl(350,80%,80%)]'
-                        : 'bg-muted text-muted-foreground'
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-foreground/70'
                     }`}
                   >
-                    {cat === 'Recentes' && <Clock className="w-3 h-3" />}
                     {getCategoryLabel(cat)}
                   </button>
                 ))}
@@ -290,7 +304,7 @@ export function IconPicker({ isOpen, onClose, onSelect, selectedIcon }: IconPick
             )}
 
             {/* Icons grid */}
-            <div className="grid grid-cols-5 gap-x-3 gap-y-4 overflow-y-auto flex-1 pb-4">
+            <div className="grid grid-cols-5 gap-x-2 gap-y-3 overflow-y-auto flex-1 pb-4">
               {searchQuery && searchResults ? (
                 searchResults.length > 0 ? (
                   searchResults.map((icon, i) => renderIcon(icon.url, icon.filename, `search-${i}`))

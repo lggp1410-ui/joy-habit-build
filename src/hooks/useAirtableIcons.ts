@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { supabase } from '@/integrations/supabase/client';
 import { getCachedIcons, setCachedIcons, CachedIcon } from '@/lib/localDb';
 
 export interface AirtableIcon {
@@ -100,18 +101,17 @@ export function useAirtableIcons() {
 
     async function refreshFromServer(background = false) {
       try {
-        const res = await fetch('/api/icons');
+        const { data, error: fnError } = await supabase.functions.invoke('airtable-icons');
         if (cancelled) return;
 
-        if (!res.ok) {
+        if (fnError) {
           if (!background) {
-            setError(`Icons API error: ${res.status}`);
+            setError(`Icons API error: ${fnError.message}`);
             setIsLoading(false);
           }
           return;
         }
 
-        const data = await res.json();
         if (data?.categories && data.categories.length > 0) {
           const sorted = sortCategories(data.categories);
           const filtered = filterValidIcons(sorted);

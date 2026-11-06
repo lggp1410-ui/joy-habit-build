@@ -269,6 +269,15 @@ export function HomeScreen() {
                 <path d="M20 55 L60 35 L100 55" fill="hsl(350, 100%, 96%)" stroke="hsl(350, 80%, 80%)" strokeWidth="2" />
                 <path d="M50 25 Q60 15 70 25" stroke="hsl(350, 80%, 80%)" strokeWidth="2" strokeDasharray="4 3" fill="none" />
                 <path d="M45 30 Q55 20 50 25" stroke="hsl(350, 80%, 80%)" strokeWidth="2" strokeDasharray="4 3" fill="none" />
+                {/* Small butterfly */}
+                <g transform="translate(78 14)">
+                  <ellipse cx="-5" cy="-3" rx="6" ry="5" fill="hsl(350, 90%, 85%)" stroke="hsl(350, 70%, 72%)" strokeWidth="1" transform="rotate(-20 -5 -3)" />
+                  <ellipse cx="5" cy="-3" rx="6" ry="5" fill="hsl(350, 90%, 85%)" stroke="hsl(350, 70%, 72%)" strokeWidth="1" transform="rotate(20 5 -3)" />
+                  <ellipse cx="-4" cy="5" rx="4" ry="3.5" fill="hsl(210, 70%, 85%)" stroke="hsl(210, 60%, 72%)" strokeWidth="1" />
+                  <ellipse cx="4" cy="5" rx="4" ry="3.5" fill="hsl(210, 70%, 85%)" stroke="hsl(210, 60%, 72%)" strokeWidth="1" />
+                  <rect x="-1" y="-6" width="2" height="14" rx="1" fill="hsl(0, 0%, 30%)" />
+                  <path d="M0 -6 Q-3 -11 -5 -12 M0 -6 Q3 -11 5 -12" stroke="hsl(0, 0%, 30%)" strokeWidth="0.8" fill="none" />
+                </g>
               </svg>
             </div>
             <h3 className="text-display text-lg text-muted-foreground">{t('home.noRoutines')}</h3>
