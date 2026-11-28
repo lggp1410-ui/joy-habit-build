@@ -207,7 +207,7 @@ export function IconPicker({ isOpen, onClose, onSelect, selectedIcon }: IconPick
         key={key}
         whileTap={{ scale: 0.9 }}
         onClick={(e) => { e.preventDefault(); handleSelect(url); }}
-        className={`aspect-square flex items-center justify-center rounded-full transition-all overflow-hidden ${
+        className={`w-14 h-14 justify-self-center flex items-center justify-center rounded-full transition-all ${
           currentSelected === url
             ? 'bg-secondary'
             : 'bg-transparent'
@@ -216,7 +216,7 @@ export function IconPicker({ isOpen, onClose, onSelect, selectedIcon }: IconPick
         <img
           src={url}
           alt={filename}
-          className="w-11 h-11 object-contain pointer-events-none"
+          className="w-10 h-10 object-contain pointer-events-none"
           style={{ imageRendering: 'auto' }}
           loading="eager"
           decoding="async"
@@ -305,7 +305,7 @@ export function IconPicker({ isOpen, onClose, onSelect, selectedIcon }: IconPick
             )}
 
             {/* Icons grid */}
-            <div className="grid grid-cols-5 gap-x-2 gap-y-3 overflow-y-auto flex-1 pb-4">
+            <div className="grid grid-cols-5 gap-x-2 gap-y-6 overflow-y-auto flex-1 pt-1 pb-4">
               {searchQuery && searchResults ? (
                 searchResults.length > 0 ? (
                   searchResults.map((icon, i) => renderIcon(icon.url, icon.filename, `search-${i}`))
