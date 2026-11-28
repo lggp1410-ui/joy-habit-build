@@ -13,19 +13,20 @@ const CATEGORY_I18N_MAP: Record<string, string> = {
   'Tarde/Noite': 'iconCategories.afternoonNight',
   'Saude': 'iconCategories.health',
   'Aprender': 'iconCategories.learn',
+  'Emoji': 'iconCategories.emoji',
   'Trabalho': 'iconCategories.work',
   'Profissoes': 'iconCategories.professions',
+  'Veiculos': 'iconCategories.vehicles',
   'Familia': 'iconCategories.family',
   'Bebe/Crianca': 'iconCategories.babyChild',
   'Beleza': 'iconCategories.beauty',
-  'Culinaria': 'iconCategories.cooking',
-  'Tarefas-da-Casa': 'iconCategories.houseTasks',
-  'Veiculos': 'iconCategories.vehicles',
-  'Exercicios': 'iconCategories.exercise',
-  'Lazer': 'iconCategories.leisure',
-  'Lanches/Bebidas': 'iconCategories.snacksDrinks',
-  'Pets': 'iconCategories.pets',
   'Eletronicos': 'iconCategories.electronics',
+  'Culinaria': 'iconCategories.cooking',
+  'Trabalhos-da-Casa': 'iconCategories.houseTasks',
+  'Frutas': 'iconCategories.fruits',
+  'Bebidas': 'iconCategories.drinks',
+  'Pets': 'iconCategories.pets',
+  'Lazer': 'iconCategories.leisure',
   'Comercio': 'iconCategories.commerce',
   'Musica': 'iconCategories.music',
   'Religiao': 'iconCategories.religion',
@@ -258,11 +259,11 @@ export function IconPicker({ isOpen, onClose, onSelect, selectedIcon }: IconPick
 
             {/* Selected icon preview + shuffle */}
             <div className="relative flex justify-center mb-5">
-              <div className="w-32 h-32 rounded-full bg-secondary flex items-center justify-center">
+              <div className="w-32 h-32 rounded-full bg-card shadow-icon-preview border border-border/50 flex items-center justify-center">
                 {currentSelected && isImageIcon(currentSelected) && !brokenUrls.has(currentSelected) ? (
-                  <img src={currentSelected} alt="" className="w-20 h-20 object-contain" onError={() => handleImageError(currentSelected)} />
+                  <img src={currentSelected} alt="" className="w-16 h-16 object-contain" onError={() => handleImageError(currentSelected)} />
                 ) : (
-                  <span className="text-5xl">📋</span>
+                  <span className="text-4xl">📋</span>
                 )}
               </div>
               <button

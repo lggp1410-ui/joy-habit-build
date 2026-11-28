@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { getCachedIcons, setCachedIcons, CachedIcon } from '@/lib/localDb';
+import { ICON_CATEGORIES } from '@/types/routine';
 
 export interface AirtableIcon {
   url: string;
@@ -12,12 +13,7 @@ export interface AirtableCategory {
   icons: AirtableIcon[];
 }
 
-const CATEGORY_ORDER = [
-  'Manha', 'Tarde/Noite', 'Saude', 'Aprender', 'Trabalho',
-  'Profissoes', 'Familia', 'Bebe/Crianca', 'Beleza', 'Culinaria',
-  'Tarefas-da-Casa', 'Veiculos', 'Exercicios', 'Lazer',
-  'Lanches/Bebidas', 'Pets', 'Eletronicos', 'Comercio', 'Musica', 'Religiao',
-];
+const CATEGORY_ORDER: string[] = [...ICON_CATEGORIES];
 
 function filterValidIcons(categories: AirtableCategory[]): AirtableCategory[] {
   return categories.map(cat => {

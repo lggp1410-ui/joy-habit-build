@@ -121,6 +121,14 @@
     box-shadow: 0 2px 10px -1px rgba(0,0,0,0.05), 0 0 0 1px rgba(0,0,0,0.02);
   }
 
+  .shadow-icon-preview {
+    box-shadow: 0 8px 24px hsl(0 0% 20% / 0.14), 0 2px 6px hsl(0 0% 20% / 0.08);
+  }
+
+  .dark .shadow-icon-preview {
+    box-shadow: 0 8px 24px hsl(0 0% 0% / 0.35), 0 0 0 1px hsl(0 0% 100% / 0.08);
+  }
+
   .text-display {
     @apply font-semibold tracking-tight;
     letter-spacing: -0.02em;

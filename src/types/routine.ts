@@ -45,8 +45,8 @@ export const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 export const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
 export const ICON_CATEGORIES = [
-  'Manha', 'Tarde/Noite', 'Saude', 'Aprender', 'Trabalho',
-  'Profissoes', 'Familia', 'Bebe/Crianca', 'Beleza', 'Culinaria',
-  'Tarefas-da-Casa', 'Veiculos', 'Exercicios', 'Lazer',
-  'Lanches/Bebidas', 'Pets', 'Eletronicos', 'Comercio', 'Musica', 'Religiao'
+  'Manha', 'Tarde/Noite', 'Saude', 'Aprender', 'Emoji', 'Trabalho',
+  'Profissoes', 'Veiculos', 'Familia', 'Bebe/Crianca', 'Beleza',
+  'Eletronicos', 'Culinaria', 'Trabalhos-da-Casa', 'Frutas', 'Bebidas',
+  'Pets', 'Lazer', 'Comercio', 'Musica', 'Religiao'
 ] as const;
