@@ -287,7 +287,7 @@ export function IconPicker({ isOpen, onClose, onSelect, selectedIcon }: IconPick
 
             {/* Category tabs */}
             {!searchQuery && (
-              <div className="flex gap-1 overflow-x-auto pb-3 mb-2 scrollbar-hide -mx-1">
+              <div className="flex shrink-0 gap-1 overflow-x-auto pb-3 mb-2 scrollbar-hide -mx-1">
                 {categoryNames.map((cat) => (
                   <button
                     key={cat}
