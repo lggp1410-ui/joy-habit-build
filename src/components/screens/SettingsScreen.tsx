@@ -59,12 +59,9 @@ export function SettingsScreen() {
 
   const { signInWithGoogle } = useAuth();
 
-  const handleGoogleSignIn = () => {
-    try {
-      signInWithGoogle();
-    } catch {
-      toast.error(t('settings.signInError', 'Sign in failed.'));
-    }
+  const handleGoogleSignIn = async () => {
+    const { error } = await signInWithGoogle();
+    if (error) toast.error(t('settings.signInError', 'Sign in failed.'));
   };
 
   const handleViewTutorial = () => {
