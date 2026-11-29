@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
+import { waitFor } from '@testing-library/dom';
 import type { Session, User } from '@supabase/supabase-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from './useAuth';
@@ -43,6 +44,9 @@ describe('useAuth', () => {
     const user = {
       id: 'user-1',
       email: 'person@example.com',
+      app_metadata: {},
+      aud: 'authenticated',
+      created_at: '2026-01-01T00:00:00Z',
       user_metadata: { full_name: 'Pessoa', avatar_url: 'avatar.png' },
     } as User;
     mocks.getSession.mockResolvedValue({ data: { session: { user } as Session } });
