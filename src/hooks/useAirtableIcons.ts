@@ -13,6 +13,9 @@ export interface AirtableCategory {
   icons: AirtableIcon[];
 }
 
+const SYNC_KEY = 'planlizz-icons-last-sync';
+const SYNC_INTERVAL_MS = 60_000;
+
 const CATEGORY_ORDER: string[] = [...ICON_CATEGORIES];
 
 function filterValidIcons(categories: AirtableCategory[]): AirtableCategory[] {
@@ -139,19 +142,39 @@ export function useAirtableIcons() {
       }
     }
 
+    // Pull new icons from Airtable into PlanLizz storage, then refresh the list
+    async function syncFromAirtable() {
+      if (cancelled || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+      const last = Number(localStorage.getItem(SYNC_KEY) || 0);
+      if (Date.now() - last < SYNC_INTERVAL_MS - 1000) return;
+      localStorage.setItem(SYNC_KEY, String(Date.now()));
+      try {
+        const { data } = await supabase.functions.invoke('sync-airtable-icons', { method: 'POST' });
+        if (!cancelled && data?.success) await refreshFromServer(true);
+      } catch {
+        // keep cached icons on failure
+      }
+    }
+
     async function init() {
       const hadCache = await loadFromIDB();
       if (!hadCache) {
         // No cache — fetch from network immediately
         await refreshFromServer(false);
       }
+      syncFromAirtable();
     }
 
     init();
+    const syncTimer = setInterval(syncFromAirtable, SYNC_INTERVAL_MS);
+    const onOnline = () => syncFromAirtable();
+    window.addEventListener('online', onOnline);
 
     return () => {
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
+      clearInterval(syncTimer);
+      window.removeEventListener('online', onOnline);
     };
   }, []);
 
