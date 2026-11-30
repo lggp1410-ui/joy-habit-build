@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Clock, Search, Shuffle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -102,7 +102,7 @@ interface IconPickerProps {
 }
 
 export function IconPicker({ isOpen, onClose, onSelect, selectedIcon }: IconPickerProps) {
-  const { categories: airtableCategories, isLoading } = useAirtableIcons();
+  const { categories: airtableCategories, isLoading, refresh } = useAirtableIcons();
   const { recentIcons, addRecentIcon } = useRoutineStore();
   const { t } = useTranslation();
   const [activeCategory, setActiveCategory] = useState<string>('Recentes');
@@ -110,6 +110,12 @@ export function IconPicker({ isOpen, onClose, onSelect, selectedIcon }: IconPick
   const [tempSelected, setTempSelected] = useState<string | null>(null);
   const [brokenUrls, setBrokenUrls] = useState<Set<string>>(new Set());
   const [isConverting, setIsConverting] = useState(false);
+
+  // Re-read the library each time it opens, so icons stored since the last
+  // load are there without waiting for the next background sync.
+  useEffect(() => {
+    if (isOpen) refresh();
+  }, [isOpen, refresh]);
 
   const hasAirtableData = airtableCategories.length > 0;
 
