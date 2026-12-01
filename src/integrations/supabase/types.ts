@@ -20,6 +20,7 @@ export type Database = {
           created_at: string
           filename: string
           id: string
+          sort_order: number
           storage_path: string
         }
         ComputedFields: never
@@ -28,6 +29,7 @@ export type Database = {
           created_at?: string
           filename: string
           id?: string
+          sort_order?: number
           storage_path: string
         }
         Update: {
@@ -35,6 +37,7 @@ export type Database = {
           created_at?: string
           filename?: string
           id?: string
+          sort_order?: number
           storage_path?: string
         }
         Relationships: []

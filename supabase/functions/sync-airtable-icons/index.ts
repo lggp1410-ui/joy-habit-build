@@ -51,7 +51,7 @@ Deno.serve(async (req) => {
       offset = data.offset;
     } while (offset);
 
-    type DesiredIcon = { category: string; filename: string; sourceUrl: string; contentType: string };
+    type DesiredIcon = { category: string; filename: string; sourceUrl: string; contentType: string; sortOrder: number };
     const desiredIcons: DesiredIcon[] = [];
     const desiredKeys = new Set<string>();
     const ignoredCategories = new Set<string>();
@@ -82,6 +82,7 @@ Deno.serve(async (req) => {
           filename,
           sourceUrl: attachment.url,
           contentType: attachment.type || 'image/png',
+          sortOrder: desiredIcons.length,
         });
       }
     }
@@ -92,7 +93,7 @@ Deno.serve(async (req) => {
 
     const { data: existingIcons, error: existingError } = await supabase
       .from('icons')
-      .select('id, category, filename, storage_path');
+      .select('id, category, filename, storage_path, sort_order');
     if (existingError) {
       console.error('Failed to read existing icons:', existingError);
       return json({ error: 'Failed to read existing icons', details: existingError.message }, 500);
@@ -109,13 +110,20 @@ Deno.serve(async (req) => {
     let uploaded = 0;
     let skipped = 0;
     let errors = 0;
+    let reordered = 0;
 
     let nextIndex = 0;
     const syncNextIcon = async () => {
       while (nextIndex < desiredIcons.length) {
         const icon = desiredIcons[nextIndex++];
         const key = `${icon.category}/${icon.filename}`;
-        if (existingByKey.has(key)) {
+        const existing = existingByKey.get(key);
+        if (existing) {
+          if (existing.sort_order !== icon.sortOrder) {
+            const { error: orderError } = await supabase.from('icons').update({ sort_order: icon.sortOrder }).eq('id', existing.id);
+            if (orderError) { console.error('Icon order update failed:', key, orderError); errors++; }
+            else reordered++;
+          }
           skipped++;
           continue;
         }
@@ -146,6 +154,7 @@ Deno.serve(async (req) => {
             category: icon.category,
             filename: icon.filename,
             storage_path: storagePath,
+            sort_order: icon.sortOrder,
           });
 
           if (insertError) {
@@ -191,6 +200,7 @@ Deno.serve(async (req) => {
         totalIcons: desiredIcons.length,
         uploaded,
         skipped,
+        reordered,
         removed: staleIds.length,
         duplicates,
         errors,

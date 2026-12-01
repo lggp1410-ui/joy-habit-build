@@ -22,6 +22,7 @@ Deno.serve(async (req) => {
     const { data: icons, error: dbError } = await supabase
       .from('icons')
       .select('category, filename, storage_path')
+      .order('sort_order', { ascending: true })
       .order('created_at', { ascending: true });
 
     if (dbError) {
