@@ -47,6 +47,6 @@ export const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as c
 export const ICON_CATEGORIES = [
   'Manha', 'Tarde/Noite', 'Saude', 'Aprender', 'Emoji', 'Trabalho',
   'Profissoes', 'Veiculos', 'Familia', 'Bebe/Crianca', 'Beleza',
-  'Eletronicos', 'Culinaria', 'Trabalhos-da-Casa', 'Frutas', 'Bebidas',
+  'Eletronicos', 'Culinaria', 'Trabalhos-da-Casa', 'Frutas', 'Bebidas', 'Exercicios',
   'Pets', 'Lazer', 'Comercio', 'Musica', 'Religiao'
 ] as const;

@@ -15,6 +15,7 @@ export const ICON_CATEGORY_ORDER = [
   'Trabalhos-da-Casa',
   'Frutas',
   'Bebidas',
+  'Exercicios',
   'Pets',
   'Lazer',
   'Comercio',
@@ -41,6 +42,8 @@ const CATEGORY_ALIASES: Record<string, string> = {
   'resto-do-dia': 'Tarde/Noite',
   'infantil': 'Bebe/Crianca',
   '16_frutas': 'Frutas',
+  '14_exercicios': 'Exercicios',
+  'exercicio': 'Exercicios',
 };
 
 export function canonicalCategory(value: unknown): string | null {

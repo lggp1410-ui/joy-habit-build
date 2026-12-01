@@ -34,10 +34,27 @@ Deno.serve(async (req) => {
     const records: any[] = [];
     let offset: string | undefined;
 
+    // Use the order of the table's first view (the user's custom drag order).
+    let viewId: string | undefined;
+    try {
+      const metaRes = await fetch(`https://api.airtable.com/v0/meta/bases/${baseId}/tables`, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      if (metaRes.ok) {
+        const meta = await metaRes.json();
+        viewId = meta.tables?.find((t: any) => t.id === TABLE_ID)?.views?.[0]?.id;
+      } else {
+        console.warn(`Airtable metadata unavailable [${metaRes.status}]: ${await metaRes.text()}`);
+      }
+    } catch (e) {
+      console.warn('Airtable metadata error:', e);
+    }
+
     do {
       const url = new URL(`https://api.airtable.com/v0/${baseId}/${TABLE_ID}`);
       url.searchParams.set('pageSize', '100');
       if (offset) url.searchParams.set('offset', offset);
+      if (viewId) url.searchParams.set('view', viewId);
 
       const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
       if (!response.ok) {
@@ -88,7 +105,7 @@ Deno.serve(async (req) => {
     }
 
     if (desiredIcons.length === 0) {
-      return json({ error: 'No icons from the 21 configured categories were found in Airtable' }, 422);
+      return json({ error: 'No icons from the configured categories were found in Airtable' }, 422);
     }
 
     const { data: existingIcons, error: existingError } = await supabase
@@ -195,6 +212,7 @@ Deno.serve(async (req) => {
 
     return json({
       success: true,
+      orderedByView: Boolean(viewId),
       stats: {
         airtableRecords: records.length,
         totalIcons: desiredIcons.length,

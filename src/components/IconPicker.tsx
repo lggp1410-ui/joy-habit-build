@@ -25,6 +25,7 @@ const CATEGORY_I18N_MAP: Record<string, string> = {
   'Trabalhos-da-Casa': 'iconCategories.houseTasks',
   'Frutas': 'iconCategories.fruits',
   'Bebidas': 'iconCategories.drinks',
+  'Exercicios': 'iconCategories.exercise',
   'Pets': 'iconCategories.pets',
   'Lazer': 'iconCategories.leisure',
   'Comercio': 'iconCategories.commerce',

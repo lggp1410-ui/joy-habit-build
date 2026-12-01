@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ICON_CATEGORIES } from './routine';
 
 describe('icon library categories', () => {
-  it('keeps the exact 21 categories in the order requested by the user', () => {
+  it('keeps the exact 22 categories in the order requested by the user', () => {
     expect([...ICON_CATEGORIES]).toEqual([
       'Manha',
       'Tarde/Noite',
@@ -20,6 +20,7 @@ describe('icon library categories', () => {
       'Trabalhos-da-Casa',
       'Frutas',
       'Bebidas',
+      'Exercicios',
       'Pets',
       'Lazer',
       'Comercio',
