@@ -22,6 +22,7 @@ export type Database = {
           id: string
           storage_path: string
         }
+        ComputedFields: never
         Insert: {
           category: string
           created_at?: string
@@ -46,6 +47,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           recent_icons?: string[] | null
