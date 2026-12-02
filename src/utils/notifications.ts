@@ -497,8 +497,12 @@ function getCurrentReminderTarget(routine: Routine, dayLabels: string[], now = n
   return target;
 }
 
+function getReminderFiredKey(routine: Routine, target: Date): string {
+  return `planlizz-reminder-fired-${routine.id}-${getDateKey(target)}-${routine.time}`;
+}
+
 async function fireRoutineReminder(routine: Routine, target: Date): Promise<void> {
-  const firedKey = `planlizz-reminder-fired-${routine.id}-${getDateKey(target)}-${routine.time}`;
+  const firedKey = getReminderFiredKey(routine, target);
   if (localStorage.getItem(firedKey) === '1') return;
 
   localStorage.setItem(firedKey, '1');
@@ -528,19 +532,40 @@ export function scheduleRoutineReminder(routine: Routine, dayLabels: string[]): 
 
   const delay = Math.max(0, target.getTime() - now.getTime());
   const { title, body, data } = getReminderContent(routine);
+  const firedKey = getReminderFiredKey(routine, target);
 
-  void scheduleTimerNotification(
-    `reminder-${routine.id}`,
-    delay,
+  // Already shown for this exact day and time: wait for the next occurrence.
+  if (localStorage.getItem(firedKey) === '1') {
+    const next = getNextReminderTarget(routine, dayLabels, new Date(target.getTime() + 61 * 1000));
+    if (!next) return;
+    const timer = setTimeout(() => {
+      scheduledTimers.delete(routine.id);
+      scheduleRoutineReminder(routine, dayLabels);
+    }, Math.max(1000, next.getTime() - Date.now() - 1000));
+    scheduledTimers.set(routine.id, timer);
+    return;
+  }
+
+  // The service worker shows the reminder at the exact time (also in the
+  // background). The page only shows it itself when no worker is available.
+  const swScheduled = postToTimerSW({
+    type: 'SCHEDULE_NOTIFICATION',
+    id: `reminder-${routine.id}`,
+    fireAtMs: target.getTime(),
     title,
     body,
-    `reminder-${routine.id}`,
-    { data, targetTimestamp: target.getTime() }
-  );
+    vibrate: [300, 100, 300, 100, 300],
+    tag: `reminder-${routine.id}`,
+    data,
+  }).catch(() => false);
 
-  const timer = setTimeout(() => {
-    fireRoutineReminder(routine, target);
+  const timer = setTimeout(async () => {
     scheduledTimers.delete(routine.id);
+    if (await swScheduled) {
+      localStorage.setItem(firedKey, '1');
+    } else {
+      void fireRoutineReminder(routine, target);
+    }
     scheduleRoutineReminder(routine, dayLabels);
   }, delay);
 

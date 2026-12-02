@@ -470,16 +470,15 @@ export const CountdownTimer = forwardRef<HTMLDivElement, CountdownTimerProps>(
         if (isResting) {
           advanceToNextTask();
         } else if (currentTask) {
-          showNotification(
+          // Sent through the service worker, which shows this alert only once
+          // even when its own background engine reaches zero at the same time.
+          void scheduleTimerNotification(
+            `task-${currentTask.id}`,
+            0,
             `✅ ${currentTask.name}`,
             `Tarefa ${currentTask.name} concluída! ⭐ Hora da próxima!`,
-            {
-              tag: 'timer-task-complete',
-              vibrate: [200, 100, 200, 100, 200],
-              requireInteraction: true,
-              data: getNotificationRouteData('completion'),
-              priority: 'high',
-            }
+            'timer-task-complete',
+            { data: getNotificationRouteData('completion') }
           );
         }
       }

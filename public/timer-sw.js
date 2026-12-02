@@ -1,29 +1,19 @@
 // PlanLizz Service Worker — background timer, precise reminders, offline cache
-// Version: 6.2
+// Version: 7.0
 
-
-const CACHE_NAME = 'planlizz-v6.2';
+const CACHE_NAME = 'planlizz-v7.0';
 const STATIC_ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.json',
-  '/images/logo.png',
-  '/sounds/Pop.m4a',
-  '/sounds/Ding.m4a',
-  '/sounds/Conquista.m4a',
-  '/sounds/Correto.m4a',
-  '/sounds/Flecha.m4a',
-  '/sounds/Latido.m4a',
-  '/sounds/Passaros.mp3',
-  '/sounds/Gatinho.m4a',
+  '/', '/index.html', '/manifest.json', '/images/logo.png',
+  '/sounds/Pop.m4a', '/sounds/Ding.m4a', '/sounds/Conquista.m4a', '/sounds/Correto.m4a',
+  '/sounds/Flecha.m4a', '/sounds/Latido.m4a', '/sounds/Passaros.mp3', '/sounds/Gatinho.m4a',
   '/sounds/Apito.m4a',
 ];
 
-// Active timer notification state
-let activeTimerTag = 'active-timer';
+const ACTIVE_TIMER_TAG = 'active-timer';
+const COMPLETION_TAG = 'timer-task-complete';
+const ACTIONS = [{ action: 'open', title: '▶ Abrir App' }];
 
-
-// ── Install ───────────────────────────────────────────────────────────────────
+// ── Install / activate ───────────────────────────────────────────────────────
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
@@ -33,7 +23,6 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// ── Activate ──────────────────────────────────────────────────────────────────
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     Promise.all([
@@ -41,16 +30,16 @@ self.addEventListener('activate', (event) => {
       caches.keys().then((keys) =>
         Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
       ),
-      // On SW restart: reload persisted reminders from IndexedDB and reschedule
-      loadAndReschedulePersisted(),
+      restoreState(),
     ])
   );
 });
 
-// ── Fetch ─────────────────────────────────────────────────────────────────────
+// ── Fetch ────────────────────────────────────────────────────────────────────
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
+  if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
   if (event.request.mode === 'navigate') {
@@ -72,7 +61,7 @@ self.addEventListener('fetch', (event) => {
             caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
           }
           return response;
-        }).catch(() => cached || new Response('', { status: 404 }));
+        }).catch(() => new Response('', { status: 404 }));
       })
     );
     return;
@@ -100,709 +89,391 @@ function openIDB() {
     const req = indexedDB.open(IDB_NAME, IDB_VERSION);
     req.onupgradeneeded = (e) => {
       const db = e.target.result;
-      if (!db.objectStoreNames.contains(IDB_STORE)) {
-        db.createObjectStore(IDB_STORE, { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains(IDB_TIMER_STORE)) {
-        db.createObjectStore(IDB_TIMER_STORE, { keyPath: 'id' });
-      }
+      if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(IDB_TIMER_STORE)) db.createObjectStore(IDB_TIMER_STORE, { keyPath: 'id' });
     };
     req.onsuccess = (e) => resolve(e.target.result);
     req.onerror = (e) => reject(e.target.error);
   });
 }
 
-async function idbSave(reminder) {
-  try {
-    const db = await openIDB();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(reminder);
-      tx.oncomplete = resolve;
-      tx.onerror = reject;
-    });
-  } catch (e) {
-    console.warn('[SW] idbSave error:', e);
-  }
-}
-
-async function idbDelete(id) {
-  try {
-    const db = await openIDB();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).delete(id);
-      tx.oncomplete = resolve;
-      tx.onerror = reject;
-    });
-  } catch (e) {
-    console.warn('[SW] idbDelete error:', e);
-  }
-}
-
-async function idbGetAll() {
+async function idbOp(store, mode, fn) {
   try {
     const db = await openIDB();
     return await new Promise((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).getAll();
-      req.onsuccess = (e) => resolve(e.target.result || []);
-      req.onerror = reject;
-    });
-  } catch (e) {
-    console.warn('[SW] idbGetAll error:', e);
-    return [];
-  }
-}
-
-async function idbSaveActiveTimer(timer) {
-  try {
-    const db = await openIDB();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(IDB_TIMER_STORE, 'readwrite');
-      tx.objectStore(IDB_TIMER_STORE).put({ id: 'current', ...timer });
-      tx.oncomplete = resolve;
+      const tx = db.transaction(store, mode);
+      const req = fn(tx.objectStore(store));
+      let result;
+      if (req) req.onsuccess = (e) => { result = e.target.result; };
+      tx.oncomplete = () => resolve(result);
       tx.onerror = reject;
     });
   } catch (e) {
-    console.warn('[SW] idbSaveActiveTimer error:', e);
+    console.warn('[SW] IDB error:', e);
+    return undefined;
   }
 }
 
-async function idbGetActiveTimer() {
+const idbSaveReminder = (r) => idbOp(IDB_STORE, 'readwrite', (s) => s.put(r));
+const idbDeleteReminder = (id) => idbOp(IDB_STORE, 'readwrite', (s) => s.delete(id));
+const idbGetReminders = async () => (await idbOp(IDB_STORE, 'readonly', (s) => s.getAll())) || [];
+const idbSaveTimer = (t) => idbOp(IDB_TIMER_STORE, 'readwrite', (s) => s.put({ ...t, id: 'current' }));
+const idbGetTimer = async () => (await idbOp(IDB_TIMER_STORE, 'readonly', (s) => s.get('current'))) || null;
+const idbClearTimer = () => idbOp(IDB_TIMER_STORE, 'readwrite', (s) => s.delete('current'));
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function formatSeconds(secs) {
+  const abs = Math.abs(secs);
+  const m = String(Math.floor(abs / 60)).padStart(2, '0');
+  const s = String(abs % 60).padStart(2, '0');
+  return `${secs < 0 ? '-' : ''}${m}:${s}`;
+}
+
+async function closeByTag(tag) {
   try {
-    const db = await openIDB();
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(IDB_TIMER_STORE, 'readonly');
-      const req = tx.objectStore(IDB_TIMER_STORE).get('current');
-      req.onsuccess = (e) => resolve(e.target.result || null);
-      req.onerror = reject;
-    });
-  } catch (e) {
-    console.warn('[SW] idbGetActiveTimer error:', e);
-    return null;
-  }
-}
-
-async function idbClearActiveTimer() {
-  try {
-    const db = await openIDB();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(IDB_TIMER_STORE, 'readwrite');
-      tx.objectStore(IDB_TIMER_STORE).delete('current');
-      tx.oncomplete = resolve;
-      tx.onerror = reject;
-    });
-  } catch (e) {
-    console.warn('[SW] idbClearActiveTimer error:', e);
-  }
-}
-
-// ── In-memory reminders (also persisted to IDB) ───────────────────────────────
-// { id -> { id, fireAtMs, title, body, tag, vibrate, playSound, soundUrl } }
-const scheduledReminders = {};
-let reminderIntervalId = null;
-
-// ── Load & reschedule from IDB after SW restart ───────────────────────────────
-async function loadAndReschedulePersisted() {
-  const items = await idbGetAll();
-  const now = Date.now();
-  for (const r of items) {
-    if (r.fireAtMs <= now) {
-      // Already past — fire immediately and remove
-      fireReminder(r);
-      await idbDelete(r.id);
-    } else {
-      // Restore into memory and reschedule timeout
-      scheduledReminders[r.id] = r;
-      const delay = r.fireAtMs - now;
-      setTimeout(() => {
-        if (scheduledReminders[r.id]) {
-          fireReminder(scheduledReminders[r.id]);
-          delete scheduledReminders[r.id];
-          idbDelete(r.id);
-        }
-      }, delay);
-    }
-  }
-  if (Object.keys(scheduledReminders).length > 0) {
-    startReminderPoller();
-  }
-
-  const activeTimer = await idbGetActiveTimer();
-  if (activeTimer) {
-    bgTimer = activeTimer;
-    if (bgTimer.isPaused) {
-      const label = bgTimer.isResting ? '🌴' : '⏱️';
-      const absR = Math.abs(Math.round(bgTimer.pausedRemaining));
-      const m = String(Math.floor(absR / 60)).padStart(2, '0');
-      const s = String(absR % 60).padStart(2, '0');
-      self.registration.showNotification(`${label} ${bgTimer.taskName} ⏸`, {
-        body: `${m}:${s} — pausado`,
-        icon: '/images/logo.png',
-        badge: '/images/logo.png',
-        tag: ACTIVE_TIMER_TAG,
-        requireInteraction: true,
-        silent: true,
-        renotify: false,
-        vibrate: [],
-        priority: 'high',
-        data: bgTimer.data || { url: '/', isPersistentTimer: true },
-        ongoing: true,
-        actions: [{ action: 'open', title: '▶ Abrir App' }],
-      });
-    } else {
-      startBgTimerEngine();
-    }
-  }
-}
-
-// ── Precise reminder engine (1-second polling) ────────────────────────────────
-function startReminderPoller() {
-  if (reminderIntervalId !== null) return;
-  // Poll every 1 second for immediate notification delivery
-  reminderIntervalId = setInterval(checkReminders, 1000);
-}
-
-function stopReminderPollerIfEmpty() {
-  if (Object.keys(scheduledReminders).length === 0 && reminderIntervalId !== null) {
-    clearInterval(reminderIntervalId);
-    reminderIntervalId = null;
-  }
-}
-
-function checkReminders() {
-  const now = Date.now();
-  Object.keys(scheduledReminders).forEach((id) => {
-    const r = scheduledReminders[id];
-    if (!r) return;
-    if (now >= r.fireAtMs) {
-      fireReminder(r);
-      delete scheduledReminders[id];
-      idbDelete(id);
-    }
-  });
-  stopReminderPollerIfEmpty();
-}
-
-function fireReminder(r) {
-  self.registration.showNotification(r.title, {
-    body: r.body,
-    icon: '/images/logo.png',
-    badge: '/images/logo.png',
-    vibrate: r.vibrate || [300, 100, 300, 100, 300, 100, 400],
-    tag: r.tag || 'reminder',
-    requireInteraction: true,
-    silent: false,
-    renotify: true,
-    priority: 'high',
-    data: r.data || { url: '/', type: 'reminder', tag: r.tag },
-    actions: [{ action: 'open', title: '▶ Abrir App' }],
-  });
-  if (r.playSound && r.soundUrl) {
-    playAudioInSW(r.soundUrl);
-  }
-}
-
-// ── Background timer engine ───────────────────────────────────────────────────
-// Runs in the SW independently — updates persistent notification every 1 second,
-// perfectly synchronized with the screen timer (same startTimestamp formula).
-
-let bgTimer = null;
-// { taskName, startTimestamp, pausedRemaining, isResting, soundUrl, playSound, completionFired }
-let bgTimerIntervalId = null;
-
-const ACTIVE_TIMER_TAG = 'active-timer';
-
-function startBgTimerEngine() {
-  if (bgTimerIntervalId !== null) {
-    clearInterval(bgTimerIntervalId);
-  }
-  // Fire immediately so the first notification appears without 1s delay
-  tickBgTimer();
-  // Then tick every 1 second — same cadence as the screen timer
-  bgTimerIntervalId = setInterval(tickBgTimer, 1000);
-}
-
-function stopBgTimerEngine() {
-  if (bgTimerIntervalId !== null) {
-    clearInterval(bgTimerIntervalId);
-    bgTimerIntervalId = null;
-  }
-}
-
-function tickBgTimer() {
-  if (!bgTimer) {
-    stopBgTimerEngine();
-    return;
-  }
-
-  const now = Date.now();
-  // Same formula as the screen: remaining = pausedRemaining - elapsed
-  const elapsedMs = now - bgTimer.startTimestamp;
-  const remainingMs = bgTimer.pausedRemaining * 1000 - elapsedMs;
-  const remainingSecs = Math.ceil(remainingMs / 1000);
-
-  const absRemaining = Math.abs(remainingSecs);
-  const sign = remainingSecs < 0 ? '-' : '';
-  const m = String(Math.floor(absRemaining / 60)).padStart(2, '0');
-  const s = String(absRemaining % 60).padStart(2, '0');
-  const display = `${sign}${m}:${s}`;
-
-  const emoji = bgTimer.isResting ? '🌴' : '⏱️';
-  const firstVisibleTick = !bgTimer.visibleStarted;
-
-  void showActiveTimerNotification(`${emoji} ${bgTimer.taskName}`, {
-    body: firstVisibleTick ? `${display} — timer iniciado` : display,
-    icon: '/images/logo.png',
-    badge: '/images/logo.png',
-    tag: ACTIVE_TIMER_TAG,
-    requireInteraction: true,
-    silent: !firstVisibleTick,
-    renotify: firstVisibleTick,
-    vibrate: firstVisibleTick ? [120, 60, 120] : [],
-    priority: 'high',
-    data: bgTimer.data || { url: '/', isPersistentTimer: true },
-    ongoing: true,
-    actions: [{ action: 'open', title: '▶ Abrir App' }],
-  });
-  if (firstVisibleTick) {
-    bgTimer.visibleStarted = true;
-    idbSaveActiveTimer(bgTimer);
-  }
-
-  // Completion alert when timer hits exactly 0
-  if (remainingSecs <= 0 && !bgTimer.completionFired) {
-    bgTimer.completionFired = true;
-    self.registration.showNotification(`✅ ${bgTimer.taskName}`, {
-      body: `Tarefa ${bgTimer.taskName} concluída! ⭐ Hora da próxima!`,
-      icon: '/images/logo.png',
-      badge: '/images/logo.png',
-      vibrate: [300, 100, 300, 100, 400, 100, 400],
-      tag: 'timer-task-complete',
-      requireInteraction: true,
-      silent: false,
-      renotify: true,
-      priority: 'high',
-      data: bgTimer.data || { url: '/', type: 'completion' },
-      actions: [{ action: 'open', title: '▶ Abrir App' }],
-    });
-    if (bgTimer.playSound && bgTimer.soundUrl) {
-      playAudioInSW(bgTimer.soundUrl);
-    }
-  }
-}
-
-async function showActiveTimerNotification(title, options) {
-  try {
-    const notifications = await self.registration.getNotifications({ tag: ACTIVE_TIMER_TAG });
-    notifications.forEach((notification) => notification.close());
+    const ns = await self.registration.getNotifications({ tag });
+    ns.forEach((n) => n.close());
   } catch {}
-  return self.registration.showNotification(title, options);
 }
 
-// ── Message handler ───────────────────────────────────────────────────────────
-self.addEventListener('message', (event) => {
-  const data = event.data || {};
-  const { type } = data;
-
-
-  if (type === 'SKIP_WAITING') {
-    self.skipWaiting();
-    return;
-  }
-
-  // ── Register background timer ─────────────────────────────────────────────
-  if (type === 'REGISTER_BACKGROUND_TIMER') {
-    const { taskName, startTimestamp, pausedRemaining, isResting, soundUrl, playSound } = data;
-    bgTimer = {
-      taskName,
-      startTimestamp,
-      pausedRemaining,
-      isResting: !!isResting,
-      soundUrl: soundUrl || '',
-      playSound: !!playSound,
-      isPaused: false,
-      data: data.data || { url: '/', isPersistentTimer: true },
-      completionFired: false,
-      visibleStarted: false,
-
-  // ── Scheduled (one-shot) notifications ──────────────────────────────────────
-  if (type'SCHEDULE_NOTIFICATION')
-    const { id, delay, title, body, vibrate, tag, requireInteraction, playSound, soundUrl, targetTimestamp } = data;
-    const notifData = data.data || { url: '/', type: 'task-complete' };
-
-    if (scheduledTimers[id]) {
-      clearTimeout(scheduledTimers[id]);
-      delete scheduledTimers[id];
-    }
-
-    const fireNotification = () => {
-      self.registration.showNotification(title, {
-        body,
-        icon: '/images/logo.png',
-        badge: '/images/logo.png',
-        vibrate: vibrate || [300, 100, 300, 100, 300],
-        tag: tag || 'timer-notification',
-        requireInteraction: requireInteraction !== false,
-        silent: false,
-        renotify: true,
-        data: notifData,
-        ongoing: true,
-        // Android: maximize visibility
-        actions: [{ action: 'open', title: '▶ Abrir App' }],
-      });
-
-      if (playSound && soundUrl) {
-        playAudioInSW(soundUrl);
-      }
-
-      delete scheduledTimers[id];
-
-    };
-    idbSaveActiveTimer(bgTimer);
-    startBgTimerEngine();
-  }
-
-
-  // ── Pause background timer ────────────────────────────────────────────────
-  if (type === 'PAUSE_BACKGROUND_TIMER') {
-    const { pausedRemaining, taskName, isResting } = data;
-    stopBgTimerEngine();
-    if (bgTimer) {
-      bgTimer.pausedRemaining = pausedRemaining;
-      bgTimer.startTimestamp = Date.now();
-      bgTimer.isPaused = true;
-      bgTimer.visibleStarted = false;
-      idbSaveActiveTimer(bgTimer);
-    }
-    // Show paused notification immediately
-    const emoji = isResting ? '🌴' : '⏱️';
-    const absR = Math.abs(Math.round(pausedRemaining));
-    const m = String(Math.floor(absR / 60)).padStart(2, '0');
-    const s = String(absR % 60).padStart(2, '0');
-    self.registration.showNotification(`${emoji} ${taskName} ⏸`, {
-      body: `${m}:${s} — pausado`,
-      icon: '/images/logo.png',
-      badge: '/images/logo.png',
-      tag: ACTIVE_TIMER_TAG,
-      requireInteraction: true,
-      silent: false,
-      renotify: true,
-      vibrate: [120, 60, 120],
-      priority: 'high',
-      data: bgTimer?.data || { url: '/', isPersistentTimer: true },
-      ongoing: true,
-      actions: [{ action: 'open', title: '▶ Abrir App' }],
-    });
-  }
-
-  // ── Resume background timer ───────────────────────────────────────────────
-  if (type === 'RESUME_BACKGROUND_TIMER') {
-    const { taskName, startTimestamp, pausedRemaining, isResting, soundUrl, playSound } = data;
-    bgTimer = {
-      taskName,
-      startTimestamp,
-      pausedRemaining,
-      isResting: !!isResting,
-      soundUrl: soundUrl || '',
-      playSound: !!playSound,
-      isPaused: false,
-      data: data.data || { url: '/', isPersistentTimer: true },
-      completionFired: false,
-      visibleStarted: false,
-    };
-    idbSaveActiveTimer(bgTimer);
-    startBgTimerEngine();
-  }
-
-  // ── Stop background timer ─────────────────────────────────────────────────
-  if (type === 'STOP_BACKGROUND_TIMER') {
-    bgTimer = null;
-    stopBgTimerEngine();
-    idbClearActiveTimer();
-  }
-
-  // ── Schedule reminder (absolute time, persisted to IndexedDB) ────────────
-  if (type === 'SCHEDULE_NOTIFICATION') {
-    const { id, delay, fireAtMs: providedFireAtMs, title, body, vibrate, tag, playSound, soundUrl } = data;
-    const fireAtMs = providedFireAtMs || (Date.now() + (delay || 0));
-    const delayMs = Math.max(0, fireAtMs - Date.now());
-
-    // Remove any existing with same id
-    if (scheduledReminders[id]) delete scheduledReminders[id];
-
-    const reminder = { id, fireAtMs, title, body, vibrate, tag, playSound, soundUrl, data: data.data };
-
-    if (delayMs <= 0) {
-      fireReminder(reminder);
-      return;
-    }
-
-    // Persist to IndexedDB so it survives SW restart
-    idbSave(reminder);
-
-    scheduledReminders[id] = reminder;
-    startReminderPoller();
-
-    // Also set a setTimeout as the most precise fast path
-    setTimeout(() => {
-      if (scheduledReminders[id]) {
-        fireReminder(scheduledReminders[id]);
-        delete scheduledReminders[id];
-        idbDelete(id);
-      }
-    }, delayMs);
-  }
-
-  // ── Persistent live timer notification (main thread updates) ─────────────
-  if (type === 'START_PERSISTENT_TIMER') {
-    const { taskName, timeDisplay, isResting } = data;
-    showPersistentTimerDirect(taskName, timeDisplay, isResting, false);
-  }
-
-  if (type === 'UPDATE_PERSISTENT_TIMER') {
-    const { taskName, timeDisplay, isResting } = data;
-    showPersistentTimerDirect(taskName, timeDisplay, isResting, true);
-  }
-
-  if (type === 'STOP_PERSISTENT_TIMER') {
-    bgTimer = null;
-    stopBgTimerEngine();
-    idbClearActiveTimer();
-    self.registration.getNotifications({ tag: ACTIVE_TIMER_TAG }).then((notifs) => {
-
-    const nextDelay = targetTimestamp ? Math.max(0, targetTimestamp - Date.now()) : delay;
-
-    if (nextDelay <= 0) {
-      fireNotification();
-      return;
-    }
-
-    scheduledTimers[id] = setTimeout(fireNotification, nextDelay);
-  }
-
-  // ── Persistent live timer notification ─────────────────────────────────────
-  if (type === 'START_PERSISTENT_TIMER') {
-    const { taskName, timeDisplay, isResting, routineId } = data;
-    const promise = showPersistentTimer(taskName, timeDisplay, isResting, false, routineId);
-    if (event.waitUntil) event.waitUntil(promise);
-  }
-
-  if (type === 'UPDATE_PERSISTENT_TIMER') {
-    const { taskName, timeDisplay, isResting, routineId } = data;
-    const promise = showPersistentTimer(taskName, timeDisplay, isResting, true, routineId);
-    if (event.waitUntil) event.waitUntil(promise);
-  }
-
-  if (type === 'STOP_PERSISTENT_TIMER') {
-    self.registration.getNotifications({ tag: activeTimerTag }).then((notifs) => {
-      
-      notifs.forEach((n) => n.close());
-    });
-  }
-
-
-  // ── Sound ─────────────────────────────────────────────────────────────────
-  if (type === 'PLAY_SOUND' && data.soundUrl) {
-    playAudioInSW(data.soundUrl);
-  }
-
-  // ── Cancel one reminder ───────────────────────────────────────────────────
-
-  // ── Sound only ─────────────────────────────────────────────────────────────
-  if (type === 'PLAY_SOUND') {
-    if (data.soundUrl) {
-      playAudioInSW(data.soundUrl);
-    }
-  }
-
-  // ── Cancel ─────────────────────────────────────────────────────────────────
-
-  if (type === 'CANCEL_NOTIFICATION') {
-    const { id, tag } = data;
-    if (id && scheduledReminders[id]) {
-      delete scheduledReminders[id];
-      idbDelete(id);
-    }
-    if (tag) {
-      self.registration.getNotifications({ tag }).then((ns) => ns.forEach((n) => n.close()));
-    }
-  }
-
-  // ── Cancel all timer notifications ────────────────────────────────────────
-  if (type === 'CANCEL_ALL') {
-    Object.keys(scheduledReminders).forEach((id) => {
-      if (!id.startsWith('reminder-')) {
-        delete scheduledReminders[id];
-        idbDelete(id);
-      }
-    });
-
-    bgTimer = null;
-    stopBgTimerEngine();
-    idbClearActiveTimer();
-    self.registration.getNotifications().then((ns) => {
-      ns.forEach((n) => n.close());
-    });
-  }
-
-  // ── Cancel routine reminders ──────────────────────────────────────────────
-  if (type === 'CANCEL_REMINDERS') {
-    Object.keys(scheduledReminders).forEach((id) => {
-      if (id.startsWith('reminder-')) {
-        delete scheduledReminders[id];
-        idbDelete(id);
-
-    self.registration.getNotifications().then((notifications) => {
-      notifications.forEach((n) => {
-        if (n.tag !== activeTimerTag) n.close();
-      });
-    });
-  }
-
-  if (type === 'CANCEL_REMINDERS') {
-    Object.keys(scheduledTimers).forEach((key) => {
-      if (key.startsWith('reminder-')) {
-        clearTimeout(scheduledTimers[key]);
-        delete scheduledTimers[key];
-
-      }
-    });
-    self.registration.getNotifications().then((ns) => {
-      ns.forEach((n) => {
-        if (String(n.tag).startsWith('reminder-')) n.close();
-      });
-    });
-  }
-});
-
-
-// ── Persistent timer notification (direct, from main thread) ─────────────────
-function showPersistentTimerDirect(taskName, timeDisplay, isResting, silent) {
-  const emoji = isResting ? '🌴' : '⏱️';
-  void showActiveTimerNotification(`${emoji} ${taskName}`, {
-    body: timeDisplay,
-
-async function showPersistentTimer(taskName, timeDisplay, isResting, silent, routineId) {
-  const emoji = isResting ? '🌴' : '⏱️';
-  const title = `${emoji} ${taskName}`;
-  const body = timeDisplay;
-  const url = routineId ? `/?routineId=${encodeURIComponent(routineId)}&timer=1` : '/';
-  const existing = await self.registration.getNotifications({ tag: activeTimerTag });
-  existing.forEach((notification) => notification.close());
-
-  await self.registration.showNotification(title, {
-    body,
-
-    icon: '/images/logo.png',
-    badge: '/images/logo.png',
-    tag: ACTIVE_TIMER_TAG,
-    requireInteraction: true,
-    silent: !!silent,
-    renotify: !silent,
-    vibrate: silent ? [] : [100, 50, 100],
-
-    priority: 'high',
-    data: { url: '/', isPersistentTimer: true },
-
-    data: { url, routineId, openTimer: true, isPersistentTimer: true },
-
-    ongoing: true,
-    actions: [{ action: 'open', title: '▶ Abrir App' }],
-  });
+// The same alert can be requested from several paths (screen, scheduled
+// alert, background engine). Show it once per tag within a short window.
+const recentlyShown = {};
+function shouldShowOnce(key, windowMs = 5000) {
+  const now = Date.now();
+  if (recentlyShown[key] && now - recentlyShown[key] < windowMs) return false;
+  recentlyShown[key] = now;
+  return true;
 }
 
-
-// ── Audio: forward to open window clients ─────────────────────────────────────
 async function playAudioInSW(soundUrl) {
   try {
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     clients.forEach((client) => client.postMessage({ type: 'PLAY_COMPLETION_SOUND', soundUrl }));
-
-// Play audio by forwarding to main thread clients
-async function playAudioInSW(soundUrl) {
-  try {
-    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (clients.length > 0) {
-      clients.forEach(client => {
-        client.postMessage({ type: 'PLAY_COMPLETION_SOUND', soundUrl });
-      });
-    }
-
   } catch (e) {
     console.error('[SW] playAudioInSW error:', e);
   }
 }
 
-// ── Notification click ────────────────────────────────────────────────────────
+// ── Reminders (exact time, persisted) ────────────────────────────────────────
+// { id -> { id, fireAtMs, title, body, tag, vibrate, playSound, soundUrl, data } }
+const scheduledReminders = {};
+const reminderTimeouts = {};
+let reminderPollId = null;
+
+function scheduleReminder(r) {
+  if (reminderTimeouts[r.id]) clearTimeout(reminderTimeouts[r.id]);
+  scheduledReminders[r.id] = r;
+  const delay = Math.max(0, r.fireAtMs - Date.now());
+  // Fast path: precise timeout. The poller below is the safety net when the
+  // browser delays timers.
+  reminderTimeouts[r.id] = setTimeout(checkReminders, delay);
+  if (reminderPollId === null) reminderPollId = setInterval(checkReminders, 1000);
+}
+
+function removeReminder(id) {
+  if (reminderTimeouts[id]) clearTimeout(reminderTimeouts[id]);
+  delete reminderTimeouts[id];
+  delete scheduledReminders[id];
+  idbDeleteReminder(id);
+  if (Object.keys(scheduledReminders).length === 0 && reminderPollId !== null) {
+    clearInterval(reminderPollId);
+    reminderPollId = null;
+  }
+}
+
+function checkReminders() {
+  const now = Date.now();
+  Object.values(scheduledReminders).forEach((r) => {
+    if (now >= r.fireAtMs) {
+      removeReminder(r.id);
+      // Skip reminders that are far too late (e.g. device was off for hours).
+      if (now - r.fireAtMs <= 10 * 60 * 1000) fireReminder(r);
+    }
+  });
+}
+
+function fireReminder(r) {
+  const tag = r.tag || 'reminder';
+  if (!shouldShowOnce(`${tag}-${r.fireAtMs}`, 60000)) return Promise.resolve();
+  if (tag === COMPLETION_TAG && !shouldShowOnce(COMPLETION_TAG)) return Promise.resolve();
+  if (r.playSound && r.soundUrl) playAudioInSW(r.soundUrl);
+  return self.registration.showNotification(r.title, {
+    body: r.body,
+    icon: '/images/logo.png',
+    badge: '/images/logo.png',
+    vibrate: r.vibrate || [300, 100, 300, 100, 300, 100, 400],
+    tag,
+    requireInteraction: true,
+    silent: false,
+    renotify: true,
+    data: r.data || { url: '/', type: 'reminder', tag },
+    actions: ACTIONS,
+  });
+}
+
+// ── Background timer engine ──────────────────────────────────────────────────
+// Single owner of the live timer notification. It uses the same formula as
+// the screen (pausedRemaining - elapsed since startTimestamp) and ticks on the
+// same second boundaries, so both always show the same value. It only exists
+// while the timer is running: pausing or stopping removes the notification.
+
+let bgTimer = null;
+let bgTimeoutId = null;
+let lastShownSecond = null;
+
+function remainingSecondsAt(now) {
+  const elapsedMs = now - bgTimer.startTimestamp;
+  return Math.ceil((bgTimer.pausedRemaining * 1000 - elapsedMs) / 1000);
+}
+
+function stopEngine() {
+  if (bgTimeoutId !== null) clearTimeout(bgTimeoutId);
+  bgTimeoutId = null;
+  lastShownSecond = null;
+}
+
+function startEngine() {
+  stopEngine();
+  tick();
+}
+
+function tick() {
+  if (!bgTimer || bgTimer.isPaused) return stopEngine();
+  const now = Date.now();
+  const secs = remainingSecondsAt(now);
+
+  if (secs !== lastShownSecond) {
+    lastShownSecond = secs;
+    showTimerNotification(secs);
+  }
+
+  if (secs <= 0 && !bgTimer.completionFired && !bgTimer.isResting) {
+    bgTimer.completionFired = true;
+    idbSaveTimer(bgTimer);
+    fireReminder({
+      id: 'bg-completion',
+      fireAtMs: bgTimer.startTimestamp + bgTimer.pausedRemaining * 1000,
+      title: `✅ ${bgTimer.taskName}`,
+      body: `Tarefa ${bgTimer.taskName} concluída! ⭐ Hora da próxima!`,
+      tag: COMPLETION_TAG,
+      vibrate: [300, 100, 300, 100, 400, 100, 400],
+      playSound: bgTimer.playSound,
+      soundUrl: bgTimer.soundUrl,
+      data: bgTimer.data || { url: '/', type: 'completion' },
+    });
+  }
+
+  // Align to the next second boundary of the shared start timestamp.
+  const msIntoSecond = (now - bgTimer.startTimestamp) % 1000;
+  const delay = msIntoSecond <= 0 ? 1000 : 1000 - msIntoSecond;
+  bgTimeoutId = setTimeout(tick, delay + 5);
+}
+
+function showTimerNotification(secs) {
+  if (!bgTimer) return Promise.resolve();
+  const emoji = bgTimer.isResting ? '🌴' : '⏱️';
+  const first = !bgTimer.visibleStarted;
+  if (first) {
+    bgTimer.visibleStarted = true;
+    idbSaveTimer(bgTimer);
+  }
+  return self.registration.showNotification(`${emoji} ${bgTimer.taskName}`, {
+    body: formatSeconds(secs),
+    icon: '/images/logo.png',
+    badge: '/images/logo.png',
+    tag: ACTIVE_TIMER_TAG,
+    requireInteraction: true,
+    silent: true,
+    renotify: false,
+    data: bgTimer.data || { url: '/', isPersistentTimer: true },
+    actions: ACTIONS,
+  });
+}
+
+function setRunningTimer(data) {
+  bgTimer = {
+    taskName: data.taskName,
+    startTimestamp: data.startTimestamp,
+    pausedRemaining: data.pausedRemaining,
+    isResting: !!data.isResting,
+    soundUrl: data.soundUrl || '',
+    playSound: !!data.playSound,
+    isPaused: false,
+    data: data.data || { url: '/', isPersistentTimer: true },
+    completionFired: false,
+    visibleStarted: false,
+  };
+  // A timer restored already past zero must not re-alert.
+  bgTimer.completionFired = remainingSecondsAt(Date.now()) <= 0;
+  idbSaveTimer(bgTimer);
+  startEngine();
+}
+
+function clearTimer() {
+  bgTimer = null;
+  stopEngine();
+  idbClearTimer();
+  return closeByTag(ACTIVE_TIMER_TAG);
+}
+
+// ── Restore after the SW was stopped by the browser ──────────────────────────
+let restored = null;
+function restoreState() {
+  if (!restored) {
+    restored = (async () => {
+      const items = await idbGetReminders();
+      items.forEach((r) => scheduleReminder(r));
+      checkReminders();
+
+      const saved = await idbGetTimer();
+      if (saved && !bgTimer) {
+        bgTimer = saved;
+        if (saved.isPaused) {
+          await closeByTag(ACTIVE_TIMER_TAG);
+        } else {
+          startEngine();
+        }
+      }
+    })();
+  }
+  return restored;
+}
+
+// ── Messages from the app ────────────────────────────────────────────────────
+self.addEventListener('message', (event) => {
+  const data = event.data || {};
+  const work = (async () => {
+    await restoreState();
+    await handleMessage(data);
+  })();
+  if (event.waitUntil) event.waitUntil(work);
+});
+
+async function handleMessage(data) {
+  switch (data.type) {
+    case 'SKIP_WAITING':
+      self.skipWaiting();
+      return;
+
+    case 'REGISTER_BACKGROUND_TIMER':
+    case 'RESUME_BACKGROUND_TIMER':
+      setRunningTimer(data);
+      return;
+
+    case 'PAUSE_BACKGROUND_TIMER':
+      stopEngine();
+      if (bgTimer) {
+        bgTimer.pausedRemaining = data.pausedRemaining;
+        bgTimer.startTimestamp = Date.now();
+        bgTimer.isPaused = true;
+        bgTimer.visibleStarted = false;
+        idbSaveTimer(bgTimer);
+      }
+      // Notification shows only while the timer is running.
+      await closeByTag(ACTIVE_TIMER_TAG);
+      return;
+
+    case 'STOP_BACKGROUND_TIMER':
+    case 'STOP_PERSISTENT_TIMER':
+      await clearTimer();
+      return;
+
+    // The screen used to draw the live notification itself. The engine owns it
+    // now, so these only act as a keep-alive that restarts a stalled engine.
+    case 'START_PERSISTENT_TIMER':
+    case 'UPDATE_PERSISTENT_TIMER':
+      if (bgTimer && !bgTimer.isPaused && bgTimeoutId === null) startEngine();
+      return;
+
+    case 'SCHEDULE_NOTIFICATION': {
+      const fireAtMs = data.fireAtMs || data.targetTimestamp || Date.now() + (data.delay || 0);
+      const reminder = {
+        id: data.id,
+        fireAtMs,
+        title: data.title,
+        body: data.body,
+        vibrate: data.vibrate,
+        tag: data.tag,
+        playSound: !!data.playSound,
+        soundUrl: data.soundUrl || '',
+        data: data.data,
+      };
+      if (fireAtMs <= Date.now()) {
+        removeReminder(reminder.id);
+        await fireReminder(reminder);
+        return;
+      }
+      await idbSaveReminder(reminder);
+      scheduleReminder(reminder);
+      return;
+    }
+
+    case 'PLAY_SOUND':
+      if (data.soundUrl) playAudioInSW(data.soundUrl);
+      return;
+
+    case 'CANCEL_NOTIFICATION':
+      if (data.id) removeReminder(data.id);
+      if (data.tag) await closeByTag(data.tag);
+      return;
+
+    case 'CANCEL_ALL':
+      Object.keys(scheduledReminders).forEach((id) => {
+        if (!id.startsWith('reminder-')) removeReminder(id);
+      });
+      await clearTimer();
+      return;
+
+    case 'CANCEL_REMINDERS':
+      Object.keys(scheduledReminders).forEach((id) => {
+        if (id.startsWith('reminder-')) removeReminder(id);
+      });
+      return;
+  }
+}
+
+// ── Notification click ───────────────────────────────────────────────────────
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-
   const notifData = event.notification.data || {};
   const url = notifData.url || '/';
-
-
-
-  const notifData = event.notification.data || {};
-  const url = notifData.url || '/';
-
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      // Focus existing window if available
       for (const client of clients) {
         if (client.url.includes(self.location.origin)) {
-          client.focus();
-
-          client.postMessage({ type: 'NOTIFICATION_CLICKED', url, notifData });
-
-          if (notifData.openTimer || notifData.isPersistentTimer || event.action === 'open') {
-            client.postMessage({
-              type: 'NOTIFICATION_CLICKED',
-              url,
-              routineId: notifData.routineId,
-              openTimer: !!notifData.openTimer,
-            });
-          }
-
-          return;
+          client.postMessage({
+            type: 'NOTIFICATION_CLICKED',
+            url,
+            notifData,
+            routineId: notifData.routineId,
+            openTimer: !!(notifData.openTimer || notifData.isPersistentTimer),
+          });
+          return client.focus();
         }
       }
-      // No window open — open a new one
       return self.clients.openWindow(url);
     })
   );
 });
 
-
-
+// ── Push ─────────────────────────────────────────────────────────────────────
 self.addEventListener('push', (event) => {
   let payload = {};
-  try {
-    payload = event.data ? event.data.json() : {};
-  } catch {
-    payload = {};
-  }
-
-  const title = payload.title || 'PlanLizz';
-  const data = payload.data || { url: '/' };
-  const promise = self.registration.showNotification(title, {
-    body: payload.body || '',
-    icon: '/images/logo.png',
-    badge: '/images/logo.png',
-    vibrate: [300, 100, 300, 100, 300],
-    tag: payload.tag || 'planlizz-reminder',
-    requireInteraction: true,
-    renotify: true,
-    silent: false,
-    data,
-    actions: [{ action: 'open', title: '▶ Abrir App' }],
-  });
-
-  event.waitUntil(promise);
+  try { payload = event.data ? event.data.json() : {}; } catch { payload = {}; }
+  event.waitUntil(
+    self.registration.showNotification(payload.title || 'PlanLizz', {
+      body: payload.body || '',
+      icon: '/images/logo.png',
+      badge: '/images/logo.png',
+      vibrate: [300, 100, 300, 100, 300],
+      tag: payload.tag || 'planlizz-reminder',
+      requireInteraction: true,
+      renotify: true,
+      silent: false,
+      data: payload.data || { url: '/' },
+      actions: ACTIONS,
+    })
+  );
 });
-
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
-
